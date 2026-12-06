@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	cel.dev/cel-go v0.33.2
-	github.com/intentd/kel v0.1.2
+	github.com/intentd/kel v0.1.3
 	github.com/stretchr/testify v1.12.1
 )
 
