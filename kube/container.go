@@ -8,18 +8,23 @@ import (
 //
 // Domain: container
 //
-// Read the containers of a workload (a Deployment, StatefulSet, Job, Pod, …,
-// through its pod template): images, environment variables, ports and counts,
-// by container index or name.
+// Read the containers of a workload: a Pod, a PodTemplate, a CronJob, or
+// anything with a pod template at spec.template (Deployment, StatefulSet,
+// DaemonSet, ReplicaSet, Job). Functions that look at every container include
+// init containers and native sidecars; pass the object through
+// withoutInitContainers or withoutInitAndSidecars to leave them out. A
+// container index counts spec.containers only.
 func containerFuncs() template.FuncMap {
 	return template.FuncMap{
-		"containerImage":      ContainerImage,
-		"containerEnv":        ContainerEnv,
-		"containerPort":       ContainerPort,
-		"hasContainerPort":    HasContainerPort,
-		"containerPortByName": ContainerPortByName,
-		"containerPorts":      ContainerPorts,
-		"containerCount":      ContainerCount,
+		"containerImage":         ContainerImage,
+		"containerEnv":           ContainerEnv,
+		"containerPort":          ContainerPort,
+		"hasContainerPort":       HasContainerPort,
+		"containerPortByName":    ContainerPortByName,
+		"containerPorts":         ContainerPorts,
+		"containerCount":         ContainerCount,
+		"withoutInitContainers":  WithoutInitContainers,
+		"withoutInitAndSidecars": WithoutInitAndSidecars,
 	}
 }
 
@@ -37,13 +42,8 @@ func ContainerImage(obj interface{}, args ...int) string {
 		idx = args[0]
 	}
 
-	spec := Get(obj, "spec", "template", "spec")
-	m, ok := spec.(map[string]interface{})
-	if !ok {
-		return ""
-	}
-	containers, ok := m["containers"].([]interface{})
-	if !ok || idx < 0 || idx >= len(containers) {
+	containers := getContainers(obj)
+	if idx < 0 || idx >= len(containers) {
 		return ""
 	}
 	cm, ok := containers[idx].(map[string]interface{})
@@ -68,13 +68,8 @@ func ContainerEnv(obj interface{}, key string, args ...int) string {
 		idx = args[0]
 	}
 
-	spec := Get(obj, "spec", "template", "spec")
-	m, ok := spec.(map[string]interface{})
-	if !ok {
-		return ""
-	}
-	containers, ok := m["containers"].([]interface{})
-	if !ok || idx < 0 || idx >= len(containers) {
+	containers := getContainers(obj)
+	if idx < 0 || idx >= len(containers) {
 		return ""
 	}
 	cm, ok := containers[idx].(map[string]interface{})
@@ -227,23 +222,155 @@ func ContainerPorts(obj interface{}, index int) []int64 {
 	return out
 }
 
-// ContainerCount returns the number of containers in the pod spec.
+// ContainerCount returns the number of containers in the pod spec, init
+// containers and native sidecars included.
 //
-// Keywords: container, count
+// Keywords: container, count, init, sidecar
 //
 // Example:
 //
 //	{{ containerCount .deployment }}  → 2
+//	{{ containerCount .api }}  → 4
 func ContainerCount(obj interface{}) int {
-	return len(getContainers(obj))
+	return len(allContainers(obj))
 }
 
-func getContainers(obj interface{}) []interface{} {
-	spec := Get(obj, "spec", "template", "spec")
-	m, ok := spec.(map[string]interface{})
-	if !ok {
+// WithoutInitContainers returns the object without the init containers that
+// run to completion. Native sidecars (init containers with restartPolicy
+// Always) stay: they run next to the app's containers. Pass the result to any
+// container function to leave init containers out.
+//
+// Keywords: container, init, initContainers, sidecar, filter, exclude
+//
+// Example:
+//
+//	{{ containerImages (withoutInitContainers .api) }}  → [fluent/fluent-bit:3.1 us-docker.pkg.dev/acme/release/api@sha256:0f2f4ddb docker.io/library/redis:latest]
+func WithoutInitContainers(obj interface{}) map[string]interface{} {
+	return withInitContainers(obj, func(c map[string]interface{}) bool { return isSidecar(c) })
+}
+
+// WithoutInitAndSidecars returns the object without any init containers,
+// native sidecars included: only spec.containers remain.
+//
+// Keywords: container, init, initContainers, sidecar, filter, exclude
+//
+// Example:
+//
+//	{{ containerImages (withoutInitAndSidecars .api) }}  → [us-docker.pkg.dev/acme/release/api@sha256:0f2f4ddb docker.io/library/redis:latest]
+func WithoutInitAndSidecars(obj interface{}) map[string]interface{} {
+	return withInitContainers(obj, func(map[string]interface{}) bool { return false })
+}
+
+// withInitContainers returns a copy of obj whose init containers are those
+// keep accepts. The maps on the way to the pod spec are copied; obj is not
+// changed.
+func withInitContainers(obj interface{}, keep func(map[string]interface{}) bool) map[string]interface{} {
+	o := object(obj)
+	if o == nil {
 		return nil
 	}
-	containers, _ := m["containers"].([]interface{})
+	path := podSpecPath(o)
+	spec, _ := Get(o, path...).(map[string]interface{})
+	if path == nil || spec == nil {
+		return o
+	}
+	var kept []interface{}
+	for _, c := range objectList(spec["initContainers"]) {
+		if keep(c) {
+			kept = append(kept, c)
+		}
+	}
+	newSpec := make(map[string]interface{}, len(spec))
+	for k, v := range spec {
+		newSpec[k] = v
+	}
+	if len(kept) > 0 {
+		newSpec["initContainers"] = kept
+	} else {
+		delete(newSpec, "initContainers")
+	}
+	return setAlong(o, path, newSpec)
+}
+
+// setAlong returns a copy of m with the value at path replaced, copying each
+// map on the way.
+func setAlong(m map[string]interface{}, path []string, v interface{}) map[string]interface{} {
+	out := make(map[string]interface{}, len(m))
+	for k, val := range m {
+		out[k] = val
+	}
+	if len(path) == 1 {
+		out[path[0]] = v
+		return out
+	}
+	child, _ := m[path[0]].(map[string]interface{})
+	out[path[0]] = setAlong(child, path[1:], v)
+	return out
+}
+
+// isSidecar reports whether an init container is a native sidecar.
+func isSidecar(c map[string]interface{}) bool {
+	p, _ := c["restartPolicy"].(string)
+	return p == "Always"
+}
+
+// podSpecPath returns the path to obj's pod spec: spec for a Pod,
+// template.spec for a PodTemplate, spec.jobTemplate.spec.template.spec for a
+// CronJob, spec.template.spec for the other workloads. Without a kind, the
+// shape decides: a spec that holds containers is a Pod's. Nil when obj has
+// none of them.
+func podSpecPath(o map[string]interface{}) []string {
+	spec, _ := o["spec"].(map[string]interface{})
+	switch nestedString(o, "kind") {
+	case "Pod":
+		return []string{"spec"}
+	case "PodTemplate":
+		return []string{"template", "spec"}
+	case "CronJob":
+		return []string{"spec", "jobTemplate", "spec", "template", "spec"}
+	case "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "ReplicationController":
+		return []string{"spec", "template", "spec"}
+	}
+	switch {
+	case spec != nil && spec["containers"] != nil:
+		return []string{"spec"}
+	case spec != nil && spec["jobTemplate"] != nil:
+		return []string{"spec", "jobTemplate", "spec", "template", "spec"}
+	case spec != nil && spec["template"] != nil:
+		return []string{"spec", "template", "spec"}
+	case o["template"] != nil:
+		return []string{"template", "spec"}
+	}
+	return nil
+}
+
+// podSpec returns obj's pod spec, nil when it has none.
+func podSpec(obj interface{}) map[string]interface{} {
+	o := object(obj)
+	if o == nil {
+		return nil
+	}
+	path := podSpecPath(o)
+	if path == nil {
+		return nil
+	}
+	spec, _ := Get(o, path...).(map[string]interface{})
+	return spec
+}
+
+// getContainers returns spec.containers: what a container index counts.
+func getContainers(obj interface{}) []interface{} {
+	containers, _ := podSpec(obj)["containers"].([]interface{})
 	return containers
+}
+
+// allContainers returns every container in obj's pod spec: init containers
+// (native sidecars included) first, in the order they start, then
+// spec.containers.
+func allContainers(obj interface{}) []map[string]interface{} {
+	spec := podSpec(obj)
+	if spec == nil {
+		return nil
+	}
+	return append(objectList(spec["initContainers"]), objectList(spec["containers"])...)
 }

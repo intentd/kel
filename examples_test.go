@@ -22,7 +22,7 @@ var varies = map[string]bool{
 	"randomAlphanumeric": true, "randomBase64": true, "randomHex": true, "uuidv4": true,
 	"timeAgo": true, "timeSince": true, "timeUntil": true, "nextCron": true,
 	"weekday": true, "weekend": true, "timeInWindow": true, "timeNotInWindow": true,
-	"cronJobNextScheduleTime": true, "podRestartedWithin": true,
+	"cronJobNextScheduleTime": true, "podRestartedWithin": true, "cronJobMissedSchedules": true,
 }
 
 // TestExamples runs every documented example against testdata/examples.yaml

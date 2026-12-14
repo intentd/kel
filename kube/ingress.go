@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"strings"
 	"text/template"
 )
 
@@ -19,6 +20,7 @@ func ingressFuncs() template.FuncMap {
 		"ingressClassName":       IngressClassName,
 		"ingressRules":           IngressRules,
 		"ingressTLSHosts":        IngressTLSHosts,
+		"ingressHostsWithoutTLS": IngressHostsWithoutTLS,
 		"ingressLoadBalancerIPs": IngressLoadBalancerIPs,
 	}
 }
@@ -75,20 +77,50 @@ func IngressIP(obj interface{}) string {
 	return v
 }
 
-// IngressClassName returns `spec.ingressClassName`, or `""` when not set.
+// IngressClassName returns the Ingress's class: `spec.ingressClassName`, or
+// the older `kubernetes.io/ingress.class` annotation many controllers still
+// read. `""` when neither is set: the cluster's default IngressClass, if one
+// is marked default, takes it.
 //
-// Keywords: ingress, networking, class, string, controller, nginx, traefik
+// Keywords: ingress, networking, class, string, controller, nginx, traefik, annotation
 //
 // Example:
 //
 //	{{ ingressClassName .ingress }}  → "nginx"
+//	{{ ingressClassName .legacyIngress }}  → "traefik"
 func IngressClassName(obj interface{}) string {
-	spec := Spec(obj)
-	if spec == nil {
-		return ""
+	if v, _ := Spec(obj)["ingressClassName"].(string); v != "" {
+		return v
 	}
-	v, _ := spec["ingressClassName"].(string)
+	v, _ := Annotations(obj)["kubernetes.io/ingress.class"].(string)
 	return v
+}
+
+// IngressHostsWithoutTLS returns the hosts in spec.rules no spec.tls entry
+// covers, served over plain HTTP. A wildcard TLS host (*.example.com) covers
+// one label (www.example.com, not a.b.example.com).
+//
+// Keywords: ingress, tls, https, hosts, certificate, security, missing
+//
+// Example:
+//
+//	{{ ingressHostsWithoutTLS .ingress }}  → [www.example.com]
+func IngressHostsWithoutTLS(obj interface{}) []string {
+	tls := IngressTLSHosts(obj)
+	out := []string{}
+	for _, h := range IngressRules(obj) {
+		covered := false
+		for _, t := range tls {
+			if t == h || (strings.HasPrefix(t, "*.") && strings.Count(h, ".") == strings.Count(t, ".") && strings.HasSuffix(h, t[1:])) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // IngressRules returns the hostnames in spec.rules, in order.

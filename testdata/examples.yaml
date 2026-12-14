@@ -90,6 +90,137 @@ deployment:
     conditions:
       - {type: Available, status: "True", reason: MinimumReplicasAvailable, message: Deployment has minimum availability.}
       - {type: Progressing, status: "True", reason: NewReplicaSetAvailable}
+api:
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: api, namespace: payments}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: api}}
+    strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 25%, maxUnavailable: 25%}}
+    template:
+      metadata: {labels: {app: api, tier: backend}}
+      spec:
+        serviceAccountName: api
+        securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+        nodeSelector: {topology.kubernetes.io/region: us-east-2}
+        tolerations: [{key: dedicated, operator: Equal, value: payments, effect: NoSchedule}]
+        topologySpreadConstraints:
+          - {maxSkew: 1, topologyKey: topology.kubernetes.io/zone, whenUnsatisfiable: DoNotSchedule, labelSelector: {matchLabels: {app: api}}}
+        imagePullSecrets: [{name: registry-creds}]
+        volumes:
+          - {name: config, configMap: {name: api-config}}
+          - {name: tls, secret: {secretName: api-tls}}
+          - {name: data, persistentVolumeClaim: {claimName: api-data}}
+        initContainers:
+          - name: migrate
+            image: myorg/migrate
+          - name: log-shipper
+            image: fluent/fluent-bit:3.1
+            restartPolicy: Always
+            resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 128Mi}}
+        containers:
+          - name: api
+            image: us-docker.pkg.dev/acme/release/api@sha256:0f2f4ddb
+            ports: [{name: http, containerPort: 8080}, {name: metrics, containerPort: 9090}]
+            readinessProbe: {httpGet: {path: /ready, port: http}}
+            livenessProbe: {httpGet: {path: /live, port: http}}
+            securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+            envFrom: [{configMapRef: {name: api-env}}]
+            env: [{name: DB_PASSWORD, valueFrom: {secretKeyRef: {name: api-db, key: password}}}]
+            resources: {requests: {cpu: 500m, memory: 512Mi}, limits: {cpu: "1", memory: 1Gi}}
+          - name: worker
+            image: docker.io/library/redis:latest
+            resources: {requests: {cpu: 100m, memory: 128Mi}}
+debug:
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: debug, namespace: payments}
+  spec:
+    hostNetwork: true
+    volumes: [{name: root, hostPath: {path: /}}]
+    containers:
+      - name: shell
+        image: busybox:1.36
+        securityContext: {privileged: true, capabilities: {add: [NET_ADMIN, SYS_TIME]}}
+        resources: {limits: {cpu: 100m, memory: 64Mi}}
+apiService:
+  apiVersion: v1
+  kind: Service
+  metadata: {name: api, namespace: payments}
+  spec:
+    type: LoadBalancer
+    selector: {app: api}
+    ports:
+      - {name: http, port: 80, targetPort: http, nodePort: 31080}
+      - {name: metrics, port: 9090, nodePort: 31090}
+pdb:
+  apiVersion: policy/v1
+  kind: PodDisruptionBudget
+  metadata: {name: api, namespace: payments}
+  spec: {minAvailable: 2, selector: {matchLabels: {app: api}}}
+  status: {expectedPods: 2, currentHealthy: 2, desiredHealthy: 2, disruptionsAllowed: 0}
+denyAll:
+  kind: NetworkPolicy
+  metadata: {name: default-deny, namespace: payments}
+  spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+allowApi:
+  kind: NetworkPolicy
+  metadata: {name: allow-api, namespace: payments}
+  spec:
+    podSelector: {matchLabels: {app: api}}
+    ingress: [{from: [{podSelector: {matchLabels: {app: web}}}]}]
+    egress: [{to: [{podSelector: {matchLabels: {app: db}}}]}]
+ingressOnly:
+  kind: NetworkPolicy
+  metadata: {name: ingress-only, namespace: payments}
+  spec:
+    podSelector: {matchLabels: {app: api}}
+    ingress: [{from: [{podSelector: {}}]}]
+role:
+  kind: Role
+  metadata: {name: api, namespace: payments}
+  rules:
+    - {apiGroups: [""], resources: [secrets], verbs: [get, list]}
+    - {apiGroups: ["*"], resources: ["*"], verbs: [get]}
+    - {apiGroups: [""], resources: [pods/exec], verbs: [create]}
+    - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch]}
+roleBinding:
+  kind: RoleBinding
+  metadata: {name: api-admin, namespace: payments}
+  roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+  subjects: [{kind: ServiceAccount, name: api, namespace: payments}]
+route:
+  apiVersion: gateway.networking.k8s.io/v1
+  kind: HTTPRoute
+  metadata: {name: api, namespace: payments}
+  spec:
+    parentRefs: [{name: public, sectionName: https}, {name: internal}]
+  status:
+    parents:
+      - parentRef: {name: public, sectionName: https}
+        conditions: [{type: Accepted, status: "True"}, {type: ResolvedRefs, status: "True"}]
+      - parentRef: {name: internal}
+        conditions: [{type: Accepted, status: "False", reason: NotAllowedByListeners}]
+ns:
+  kind: Namespace
+  metadata:
+    name: payments
+    labels:
+      kubernetes.io/metadata.name: payments
+      pod-security.kubernetes.io/enforce: baseline
+      pod-security.kubernetes.io/warn: restricted
+tlsSecret:
+  kind: Secret
+  type: kubernetes.io/tls
+  metadata: {name: api-tls, namespace: payments}
+  data:
+    tls.crt: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCk1JSUJRVENCNTZBREFnRUNBZ0VCTUFvR0NDcUdTTTQ5QkFNQ01Cb3hHREFXQmdOVkJBTVREMkZ3YVM1bGVHRnQKY0d4bExtTnZiVEFlRncweU5qQXhNREV3TURBd01EQmFGdzB6TURBeE1ERXdNREF3TURCYU1Cb3hHREFXQmdOVgpCQU1URDJGd2FTNWxlR0Z0Y0d4bExtTnZiVEJaTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEEwSUFCQ1k2ClRNMUtWWFFjZGhVcUFXYnpPMG84MDBYemtIL05laFJvOHU3TlR4MGg1NGkxeFBOeHhkeTVkbForSWhHWWIzdDYKbFh3TGhUOE5YdzNzTGFZQlFBS2pIakFjTUJvR0ExVWRFUVFUTUJHQ0QyRndhUzVsZUdGdGNHeGxMbU52YlRBSwpCZ2dxaGtqT1BRUURBZ05KQURCR0FpRUEzQUNkbURxSDVRSnZWaVlVZUkxdi9zNE1XQmNwd3NOZ0xIYUxXcW50CkNEd0NJUURQa1lTb3ZnYmYxNmJZZzUva1hDQmREZWsyRTJ0ZHluSzJXTVplWmlvTW9nPT0KLS0tLS1FTkQgQ0VSVElGSUNBVEUtLS0tLQo=
+legacyIngress:
+  metadata:
+    annotations: {kubernetes.io/ingress.class: traefik}
+  spec:
+    rules: [{host: legacy.example.com}]
 replicaset:
   metadata:
     name: web-6d4f
@@ -162,7 +293,7 @@ statefulset:
   spec: {replicas: 3, updateStrategy: {type: RollingUpdate, rollingUpdate: {partition: 2}}}
   status: {currentRevision: db-6d8f4b9c5, updateRevision: db-7a2c1d4f8}
 pods:
-  - metadata: {name: web-0}
+  - metadata: {name: web-0, labels: {app: web}}
     spec: {nodeName: node-1}
     status:
       phase: Running
@@ -170,7 +301,7 @@ pods:
       conditions: [{type: Ready, status: "True"}]
       containerStatuses:
         - {name: app, ready: true, restartCount: 0, state: {running: {}}}
-  - metadata: {name: web-1}
+  - metadata: {name: web-1, labels: {app: web}}
     spec: {nodeName: node-2}
     status:
       phase: Running
@@ -178,7 +309,7 @@ pods:
       conditions: [{type: Ready, status: "True"}]
       containerStatuses:
         - {name: app, ready: true, restartCount: 1, state: {running: {}}}
-  - metadata: {name: web-2}
+  - metadata: {name: web-2, labels: {app: web}}
     spec: {}
     status:
       phase: Pending

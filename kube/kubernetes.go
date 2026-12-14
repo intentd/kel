@@ -747,9 +747,10 @@ func Exists(obj interface{}) bool {
 
 // ── Spec resource request accessors ──────────────────────────────────────────
 
-// ResourceCPU returns `spec.resources.requests.cpu` from any object. Returns
-// `""` when spec, resources, requests, or cpu is absent — no nil pointer panic
-// at any level.
+// ResourceCPU returns `spec.resources.requests.cpu` from any object: the
+// object's own resources, such as a Pod's pod-level resources, not its
+// containers' (see hasResourceCPU). Returns `""` when spec, resources,
+// requests, or cpu is absent — no nil pointer panic at any level.
 //
 // Keywords: spec, resources, requests, cpu, safe, default, normalize
 //
@@ -769,7 +770,8 @@ func ResourceCPU(obj interface{}) string {
 	return v
 }
 
-// ResourceMemory returns `spec.resources.requests.memory` from any object.
+// ResourceMemory returns `spec.resources.requests.memory` from any object:
+// the object's own resources, not its containers' (see hasResourceMemory).
 // Returns `""` when any level is absent.
 //
 // Keywords: spec, resources, requests, memory, safe, default, normalize
