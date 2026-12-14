@@ -1,6 +1,6 @@
 module github.com/intentd/kel/cel
 
-go 1.27.1
+go 1.27.5
 
 require (
 	cel.dev/cel-go v0.33.2
