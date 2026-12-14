@@ -2,13 +2,13 @@
 
 ## Try it first
 
-[examples/main.go](../examples/main.go) is a complete program: a Deployment mid-rollout with a crash-looping pod, asked about from a template, from Go and through the function registry. From the repository root:
+[examples/main.go](../examples/main.go) is a complete program: a Deployment mid-rollout with a crash-looping pod, asked about from a template, from Go and through the function registry, then checked as an admission gate would check its spec. From the repository root:
 
 ```console
 go run ./examples
 ```
 
-The objects are in [objects.yaml](../examples/objects.yaml) and the template in [report.tmpl](../examples/report.tmpl): change either and run it again to see what KEL answers. Every function's own example, in its doc comment, runs against [testdata/examples.yaml](../testdata/examples.yaml), which has an object of most kinds KEL reads.
+The objects are in [objects.yaml](../examples/objects.yaml) and the templates in [report.tmpl](../examples/report.tmpl) and [gate.tmpl](../examples/gate.tmpl): change any of them and run it again to see what KEL answers. Every function's own example, in its doc comment, runs against [testdata/examples.yaml](../testdata/examples.yaml), which has an object of most kinds KEL reads.
 
 ## In a template
 
@@ -76,6 +76,8 @@ The functions are KEL's own, called through their Go signatures, so a template a
 - **Costs for CEL's limits**: `kelcel.CostEstimator()` counts one per call, plus one per element of each list the call walks (pods, events, metric series).
 
 `kelcel.Native` turns a result back into plain Go maps and lists.
+
+[cel/example_test.go](../cel/example_test.go) runs the examples' gate in CEL: compile, run, read the result.
 
 ## Check an expression before it runs
 

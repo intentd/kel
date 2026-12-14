@@ -1,11 +1,12 @@
 // Command examples shows KEL on a Deployment in the middle of a rollout:
-// from a template, from Go, and through the function registry. Run it from
-// the repository root:
+// from a template, from Go, through the function registry, and as an
+// admission gate would check its spec. Run it from the repository root:
 //
 //	go run ./examples
 //
-// The objects are in objects.yaml and the template in report.tmpl; edit
-// either and run it again.
+// The objects are in objects.yaml and the templates in report.tmpl and
+// gate.tmpl; edit any of them and run it again. The same checks in CEL are in
+// cel/example_test.go.
 package main
 
 import (
@@ -27,6 +28,9 @@ var objects []byte
 
 //go:embed report.tmpl
 var report string
+
+//go:embed gate.tmpl
+var gate string
 
 func main() {
 	// In a real program the objects come from a dynamic client or an informer.
@@ -79,4 +83,16 @@ func main() {
 	// 3. Look a function up: every function is documented in the registry.
 	f, _ := kel.Builtin().Get("rolloutComplete")
 	fmt.Printf("\nAbout rolloutComplete (%s):\n  %s\n", f.Domain, f.Example)
+
+	// 4. Gate it: what an admission check asks of the spec, before it runs.
+	fmt.Println("\nAs a gate:")
+	gateTmpl := template.Must(template.New("gate").Funcs(kel.FuncMap()).Parse(gate))
+	if err := gateTmpl.Execute(os.Stdout, data); err != nil {
+		log.Fatal(err)
+	}
+	violations, err := kube.PodSecurityViolations(deployment, "restricted")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("  not restricted, from Go: %d findings, the first: %s\n", len(violations), violations[0])
 }

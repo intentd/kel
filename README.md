@@ -54,7 +54,7 @@ Objects can be typed client-go objects, unstructured objects or maps; every func
 go run ./examples
 ```
 
-[examples/](examples/main.go) reports on a Deployment in the middle of a rollout, with a crash-looping pod, from a template and from Go. Edit [objects.yaml](examples/objects.yaml) or [report.tmpl](examples/report.tmpl) and run it again.
+[examples/](examples/main.go) reports on a Deployment in the middle of a rollout, with a crash-looping pod, from a template and from Go, then checks its spec as an admission gate would ([gate.tmpl](examples/gate.tmpl)). Edit [objects.yaml](examples/objects.yaml) or a template and run it again. The same gate in CEL is [cel/example_test.go](cel/example_test.go).
 
 ## Learn more
 
