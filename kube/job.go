@@ -30,6 +30,9 @@ func jobFuncs() template.FuncMap {
 		"cronJobLastScheduleTime": CronJobLastScheduleTime,
 		"cronJobNextScheduleTime": CronJobNextScheduleTime,
 		"cronJobLastSuccessTime":  CronJobLastSuccessTime,
+		"cronJobSuspended":        CronJobSuspended,
+		"cronJobMissedSchedules":  CronJobMissedSchedules,
+		"jobFinished":             JobFinished,
 	}
 }
 
@@ -190,18 +193,101 @@ func cronJobNext(cronJob interface{}, now time.Time) (string, error) {
 	if suspend, _ := nested(cj, "spec", "suspend").(bool); suspend {
 		return "", nil
 	}
+	schedule, err := cronJobSchedule(cj)
+	if schedule == nil || err != nil {
+		return "", err
+	}
+	return schedule.Next(now).UTC().Format(time.RFC3339), nil
+}
+
+// cronJobSchedule parses spec.schedule in spec.timeZone, as the CronJob
+// controller does. Nil without a schedule.
+func cronJobSchedule(cj map[string]interface{}) (cron.Schedule, error) {
 	expr := strings.TrimSpace(nestedString(cj, "spec", "schedule"))
 	if expr == "" {
-		return "", nil
+		return nil, nil
 	}
 	if tz := nestedString(cj, "spec", "timeZone"); tz != "" && !strings.HasPrefix(expr, "CRON_TZ=") && !strings.HasPrefix(expr, "TZ=") {
 		expr = "CRON_TZ=" + tz + " " + expr
 	}
 	schedule, err := cron.ParseStandard(expr)
 	if err != nil {
-		return "", fmt.Errorf("cronjob schedule %q: %w", expr, err)
+		return nil, fmt.Errorf("cronjob schedule %q: %w", expr, err)
 	}
-	return schedule.Next(now).UTC().Format(time.RFC3339), nil
+	return schedule, nil
+}
+
+// maxMissedSchedules is where the CronJob controller stops counting: above
+// it, it records a TooManyMissedTimes warning (and still starts the latest).
+const maxMissedSchedules = 100
+
+// CronJobSuspended reports whether the CronJob is suspended (spec.suspend):
+// it starts no new Jobs until resumed. Running Jobs keep running.
+//
+// Keywords: cronjob, cron, suspend, paused, schedule
+//
+// Example:
+//
+//	{{ cronJobSuspended .cronjob }}  → false
+func CronJobSuspended(cronJob interface{}) bool {
+	b, _ := nested(object(cronJob), "spec", "suspend").(bool)
+	return b
+}
+
+// CronJobMissedSchedules returns how many of the CronJob's schedule times
+// have passed since it last started a Job (or since it was created) without
+// one starting, counting only those within startingDeadlineSeconds when it is
+// set. The controller starts only the latest missed run; above 100 it records
+// a TooManyMissedTimes warning, and counting stops at 101. An error when the
+// schedule doesn't parse.
+//
+// Keywords: cronjob, cron, missed, schedule, deadline, startingDeadlineSeconds, stuck
+//
+// Example:
+//
+//	{{ cronJobMissedSchedules .cronjob }}  → 0
+func CronJobMissedSchedules(cronJob interface{}) (int, error) {
+	return cronJobMissed(cronJob, time.Now())
+}
+
+// cronJobMissed is CronJobMissedSchedules at the given time.
+func cronJobMissed(cronJob interface{}, now time.Time) (int, error) {
+	cj := object(cronJob)
+	schedule, err := cronJobSchedule(cj)
+	if schedule == nil || err != nil {
+		return 0, err
+	}
+	since := nestedString(cj, "status", "lastScheduleTime")
+	if since == "" {
+		since = nestedString(cj, "metadata", "creationTimestamp")
+	}
+	earliest, err := time.Parse(time.RFC3339, since)
+	if err != nil {
+		return 0, nil
+	}
+	if d := nested(cj, "spec", "startingDeadlineSeconds"); d != nil {
+		if start := now.Add(-time.Duration(toInt64(d)) * time.Second); start.After(earliest) {
+			earliest = start
+		}
+	}
+	n := 0
+	for t := schedule.Next(earliest); !t.After(now) && n <= maxMissedSchedules; t = schedule.Next(t) {
+		n++
+	}
+	return n, nil
+}
+
+// JobFinished reports whether the Job is done, one way or the other: its
+// Complete or Failed condition is True. Counters alone don't say so: a Job
+// with backoffLimit left keeps retrying after a pod fails.
+//
+// Keywords: job, batch, finished, complete, failed, done, wait
+//
+// Example:
+//
+//	{{ jobFinished .job }}  → true
+func JobFinished(job interface{}) bool {
+	return HasCondition(job, "Complete") || HasCondition(job, "Failed")
 }
 
 // CronJobLastSuccessTime returns the last time the CronJob completed

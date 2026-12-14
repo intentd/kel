@@ -1,5 +1,6 @@
-# A Deployment mid-rollout, its pods and its events, as the API returns them
-# (kubectl get -o yaml). Replace them with your own objects.
+# A Deployment mid-rollout, its pods, its events and its disruption budget,
+# as the API returns them (kubectl get -o yaml). Replace them with your own
+# objects.
 deployment:
   apiVersion: apps/v1
   kind: Deployment
@@ -9,6 +10,16 @@ deployment:
     generation: 4
   spec:
     replicas: 3
+    selector: {matchLabels: {app: api}}
+    template:
+      metadata: {labels: {app: api}}
+      spec:
+        containers:
+          - name: api
+            image: registry.example.com/shop/api:2.4.1
+            resources: {requests: {cpu: 250m, memory: 256Mi}, limits: {cpu: 500m, memory: 512Mi}}
+          - name: cache
+            image: redis:latest
   status:
     observedGeneration: 4
     replicas: 3
@@ -49,3 +60,10 @@ events:
   - type: Normal
     reason: ScalingReplicaSet
     message: Scaled up replica set api-7c9f to 3
+
+pdb:
+  apiVersion: policy/v1
+  kind: PodDisruptionBudget
+  metadata: {name: api, namespace: shop}
+  spec: {minAvailable: 3, selector: {matchLabels: {app: api}}}
+  status: {expectedPods: 3, currentHealthy: 2, desiredHealthy: 3, disruptionsAllowed: 0}

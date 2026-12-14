@@ -4,13 +4,19 @@
     .object { fill: #326CE5; }
     .wordmark { fill: #14213D; }
     .subtitle { fill: #5B6475; }
+    .bg { fill: #FFFFFF; }
     @media (prefers-color-scheme: dark) {
+      .bg { fill: #0D1117; }
       .brace { stroke: #6E9BF5; }
       .object { fill: #6E9BF5; }
       .wordmark { fill: #F0F3F6; }
       .subtitle { fill: #A3ACBA; }
     }
   </style>
+
+  <!-- A background of its own, so the text is readable on any page: some
+       viewers (GitHub on mobile) pick light colours on a dark page. -->
+  <rect class="bg" x="0" y="0" width="384" height="96" rx="16"/>
 
   <!-- Mark: a template expression {{ }} holding a heptagon, a Kubernetes object -->
   <g transform="translate(16 24)">

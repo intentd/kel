@@ -153,7 +153,8 @@ func ServiceClusterIP(obj interface{}) string {
 }
 
 // ServiceNodePort returns the `nodePort` of the first Service port. Returns
-// `0` before the port is assigned.
+// `0` before the port is assigned. A Service with several ports has a node
+// port for each: see serviceNodePorts.
 //
 // Keywords: service, networking, nodeport, port, int, external
 //

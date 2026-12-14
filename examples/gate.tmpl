@@ -1,0 +1,5 @@
+{{ name .deployment }} in {{ namespace .deployment }}
+  pod security: {{ podSecurityLevel .deployment }}
+  unpinned:     {{ join (unpinnedImages .deployment) ", " }}
+  no limits:    {{ join (containersWithoutRequestAndLimit .deployment) ", " }}
+  drain:        {{ if pdbBlocksDrain .pdb }}blocked by {{ name .pdb }}{{ else }}ok{{ end }}

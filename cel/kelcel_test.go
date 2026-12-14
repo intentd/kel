@@ -272,3 +272,44 @@ func TestCronAndSemver(t *testing.T) {
 	assert.Equal(t, uint64(1), eval(t, `semverMajor(object.spec.version)`, vars), "a CEL uint, as KEL returns it")
 	assert.Contains(t, kelcel.Functions(), "cronMinute")
 }
+
+// workload has an init container, a native sidecar and an app container, for
+// the image and resource checks a gate makes.
+var workload = m{
+	"kind": "Deployment",
+	"spec": m{"template": m{"spec": m{
+		"initContainers": l{
+			m{"name": "migrate", "image": "myorg/migrate"},
+			m{"name": "proxy", "image": "registry.io/team/envoy:1.30", "restartPolicy": "Always",
+				"resources": m{"requests": m{"cpu": "50m", "memory": "64Mi"}, "limits": m{"cpu": "100m", "memory": "64Mi"}}},
+		},
+		"containers": l{
+			m{"name": "app", "image": "registry.io/team/app@sha256:0f2f",
+				"resources": m{"requests": m{"cpu": "1", "memory": "1Gi"}, "limits": m{"cpu": "1", "memory": "1Gi"}}},
+		},
+	}}},
+}
+
+func TestWorkloadGate(t *testing.T) {
+	vars := map[string]interface{}{"object": workload, "db": database}
+	cases := []struct {
+		expr string
+		want interface{}
+	}{
+		{`unpinnedImages(object)`, []string{"myorg/migrate"}},
+		{`unpinnedImages(withoutInitContainers(object)) == []`, true},
+		{`object.imagesOutsideRegistry("registry.io/team")`, []string{"myorg/migrate"}},
+		{`hasRequestAndLimit(object)`, false},
+		{`hasRequestAndLimit(withoutInitContainers(object))`, true},
+		{`hasRequestAndLimit(object, "cpu")`, false},
+		{`containersWithoutRequestAndLimit(object)`, []string{"migrate"}},
+		{`containerImages(withoutInitAndSidecars(object))`, []string{"registry.io/team/app@sha256:0f2f"}},
+		{`containerImages(object).all(i, imagePinned(i) || i.startsWith("myorg/"))`, true},
+		{`imageTag("registry.local:5000/team/app")`, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.expr, func(t *testing.T) {
+			assert.Equal(t, c.want, eval(t, c.expr, vars))
+		})
+	}
+}
