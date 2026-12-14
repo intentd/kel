@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"text/template"
 
-	"github.com/intentd/kel/internal/anymap"
+	"github.com/intentd/kel/internal/value"
 )
 
 // kubernetesFuncs — Kubernetes
@@ -167,7 +167,7 @@ type Map map[string]interface{}
 //
 //	sel.Matches(labels.Set(kube.Labels(pod).StringMap()))
 func (m Map) StringMap() map[string]string {
-	return anymap.Strings(m)
+	return value.Strings(m)
 }
 
 // ── Single-key label/annotation accessors ─────────────────────────────────────

@@ -3,8 +3,11 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"text/template"
+
+	"github.com/intentd/kel/internal/value"
 )
 
 // typeFuncs — Types
@@ -175,19 +178,19 @@ func TypeOf(v interface{}) string {
 	switch v.(type) {
 	case string:
 		return "string"
-	case float64, float32:
-		return "number"
-	case int, int32, int64, uint, uint32, uint64:
-		return "number"
 	case bool:
 		return "bool"
-	case map[string]interface{}:
-		return "map"
-	case []interface{}:
-		return "slice"
-	default:
-		return "unknown"
 	}
+	if _, ok := isZeroNumber(v); ok {
+		return "number"
+	}
+	if _, ok := value.Map(v); ok {
+		return "map"
+	}
+	if _, ok := value.List(v); ok {
+		return "slice"
+	}
+	return "unknown"
 }
 
 // KelLen returns the length of a string, slice, or map. Overrides Go's
@@ -203,16 +206,11 @@ func KelLen(v interface{}) int {
 	if v == nil {
 		return 0
 	}
-	switch t := v.(type) {
-	case string:
-		return len(t)
-	case []interface{}:
-		return len(t)
-	case map[string]interface{}:
-		return len(t)
-	default:
-		return 0
+	if s, ok := v.(string); ok {
+		return len(s)
 	}
+	n, _ := sizeOf(v)
+	return n
 }
 
 // IsEmpty returns `true` when the value is nil, an empty string, an empty
@@ -228,16 +226,37 @@ func IsEmpty(v interface{}) bool {
 	if v == nil {
 		return true
 	}
-	switch t := v.(type) {
-	case string:
-		return t == ""
-	case []interface{}:
-		return len(t) == 0
-	case map[string]interface{}:
-		return len(t) == 0
-	default:
-		return false
+	if s, ok := v.(string); ok {
+		return s == ""
 	}
+	if n, ok := sizeOf(v); ok {
+		return n == 0
+	}
+	return false
+}
+
+// sizeOf returns the number of entries in v when v is a list or a map.
+func sizeOf(v interface{}) (int, bool) {
+	if m, ok := value.Map(v); ok {
+		return len(m), true
+	}
+	if l, ok := value.List(v); ok {
+		return len(l), true
+	}
+	return 0, false
+}
+
+// isZeroNumber reports whether v is a number, of any Go numeric type, and
+// whether it is zero.
+func isZeroNumber(v interface{}) (zero, isNumber bool) {
+	rv := reflect.ValueOf(v)
+	switch rv.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64:
+		return rv.IsZero(), true
+	}
+	return false, false
 }
 
 // IsScalar reports whether v is a single value: a string, number or bool.

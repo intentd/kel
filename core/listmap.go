@@ -5,7 +5,7 @@ import (
 	"sort"
 	"text/template"
 
-	"github.com/intentd/kel/internal/anymap"
+	"github.com/intentd/kel/internal/value"
 )
 
 // listMapFuncs — Collections
@@ -81,7 +81,7 @@ func Map(pairs ...interface{}) (map[string]interface{}, error) {
 //
 //	{{ listHas .spec.regions "eu-west-1" }}  → true
 func ListHas(list interface{}, val interface{}) bool {
-	items, ok := list.([]interface{})
+	items, ok := value.List(list)
 	if !ok {
 		return false
 	}
@@ -103,7 +103,7 @@ func ListHas(list interface{}, val interface{}) bool {
 //	{{ listGet .spec.regions 0 }}  → "us-east-1"
 //	{{ listGet .spec.regions 9 }}  → <no value>
 func ListGet(list interface{}, index int) interface{} {
-	items, ok := list.([]interface{})
+	items, ok := value.List(list)
 	if !ok || index < 0 || index >= len(items) {
 		return nil
 	}
@@ -118,7 +118,7 @@ func ListGet(list interface{}, index int) interface{} {
 //
 //	{{ listLen .spec.regions }}  → 2
 func ListLen(list interface{}) int {
-	items, ok := list.([]interface{})
+	items, ok := value.List(list)
 	if !ok {
 		return 0
 	}
@@ -135,7 +135,7 @@ func ListLen(list interface{}) int {
 //	{{ mapGet .deployment.metadata.labels "app" }}      → "web"
 //	{{ mapGet .deployment.metadata.labels "missing" }}  → <no value>
 func MapGet(m interface{}, key string) interface{} {
-	mp, ok := anymap.Of(m)
+	mp, ok := value.Map(m)
 	if !ok {
 		return nil
 	}
@@ -151,7 +151,7 @@ func MapGet(m interface{}, key string) interface{} {
 //
 //	{{ mapKeys .spec.selector }}  → [app tier]
 func MapKeys(m interface{}) []string {
-	mp, ok := anymap.Of(m)
+	mp, ok := value.Map(m)
 	if !ok {
 		return []string{}
 	}
@@ -172,7 +172,7 @@ func MapKeys(m interface{}) []string {
 //
 //	{{ len (mapValues .spec.selector) }}  → 2
 func MapValues(m interface{}) []interface{} {
-	mp, ok := anymap.Of(m)
+	mp, ok := value.Map(m)
 	if !ok {
 		return []interface{}{}
 	}
@@ -192,7 +192,7 @@ func MapValues(m interface{}) []interface{} {
 //
 //	{{ mapPick .spec "image" "replicas" }}
 func MapPick(m interface{}, keys ...string) map[string]interface{} {
-	mp, ok := anymap.Of(m)
+	mp, ok := value.Map(m)
 	out := make(map[string]interface{}, len(keys))
 	if !ok {
 		return out
@@ -213,7 +213,7 @@ func MapPick(m interface{}, keys ...string) map[string]interface{} {
 //
 //	{{ mapOmit .metadata.labels "internal-key" "debug" }}
 func MapOmit(m interface{}, keys ...string) map[string]interface{} {
-	mp, ok := anymap.Of(m)
+	mp, ok := value.Map(m)
 	if !ok {
 		return map[string]interface{}{}
 	}

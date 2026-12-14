@@ -115,20 +115,12 @@ func Empty(v interface{}) bool {
 		return val == "" || val == "<no value>"
 	case bool:
 		return !val
-	case int:
-		return val == 0
-	case int32:
-		return val == 0
-	case int64:
-		return val == 0
-	case float32:
-		return val == 0
-	case float64:
-		return val == 0
-	case []interface{}:
-		return len(val) == 0
-	case map[string]interface{}:
-		return len(val) == 0
+	}
+	if zero, ok := isZeroNumber(v); ok {
+		return zero
+	}
+	if n, ok := sizeOf(v); ok {
+		return n == 0
 	}
 	return fmt.Sprintf("%v", v) == ""
 }
@@ -157,22 +149,15 @@ func isTruthy(v interface{}) bool {
 		return val
 	case string:
 		return val != ""
-	case int, int8, int16, int32, int64:
-		return val != 0
-	case uint, uint8, uint16, uint32, uint64:
-		return val != 0
-	case float32:
-		return val != 0.0
-	case float64:
-		return val != 0.0
-	case []interface{}:
-		return len(val) > 0
-	case map[string]interface{}:
-		return len(val) > 0
-	default:
-		// For any other type (e.g. struct), treat as true
-		return true
 	}
+	if zero, ok := isZeroNumber(v); ok {
+		return !zero
+	}
+	if n, ok := sizeOf(v); ok {
+		return n > 0
+	}
+	// For any other type (e.g. struct), treat as true
+	return true
 }
 
 // BoolTernary is like `ternary` but requires a strict `bool` argument. Use this

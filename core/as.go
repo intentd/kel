@@ -5,6 +5,8 @@ import (
 	"text/template"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/intentd/kel/internal/value"
 )
 
 // asFuncs — Collections
@@ -55,6 +57,9 @@ func AsList(input any) []any {
 		return []any{}
 
 	default:
+		if l, ok := value.List(v); ok {
+			return l
+		}
 		return []any{}
 	}
 }

@@ -280,3 +280,47 @@ func TestFunctionToString(t *testing.T) {
 		})
 	}
 }
+
+// TestTypedSlices: the typed slices KEL's own functions return ([]string from
+// mapKeys or unpinnedImages) are lists to every function that reads one.
+func TestTypedSlices(t *testing.T) {
+	images := []string{"nginx", "redis"}
+	none := []string{}
+
+	if got := KelLen(images); got != 2 {
+		t.Errorf("KelLen([]string) = %d, want 2", got)
+	}
+	if got := TypeOf(images); got != "slice" {
+		t.Errorf("TypeOf([]string) = %q, want slice", got)
+	}
+	if !IsEmpty(none) || IsEmpty(images) {
+		t.Errorf("IsEmpty: empty []string must be empty, a filled one not")
+	}
+	if !Empty(none) || Empty(images) {
+		t.Errorf("Empty: empty []string must be empty, a filled one not")
+	}
+	if !ListHas(images, "redis") || ListLen(images) != 2 || ListGet(images, 1) != "redis" {
+		t.Errorf("list functions must read a []string")
+	}
+	if got := AsList(images); len(got) != 2 {
+		t.Errorf("AsList([]string) = %v, want 2 entries", got)
+	}
+	if got := KelLen(MapKeys(map[string]interface{}{"a": 1, "b": 2})); got != 2 {
+		t.Errorf("len (mapKeys …) = %d, want 2", got)
+	}
+}
+
+// TestZeroOfEveryNumberType: zero is zero whatever Go number type holds it.
+func TestZeroOfEveryNumberType(t *testing.T) {
+	for _, zero := range []interface{}{int8(0), int64(0), uint16(0), float32(0)} {
+		if isTruthy(zero) {
+			t.Errorf("isTruthy(%T 0) = true, want false", zero)
+		}
+		if !Empty(zero) {
+			t.Errorf("Empty(%T 0) = false, want true", zero)
+		}
+		if got := TypeOf(zero); got != "number" {
+			t.Errorf("TypeOf(%T) = %q, want number", zero, got)
+		}
+	}
+}
