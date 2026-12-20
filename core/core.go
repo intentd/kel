@@ -13,6 +13,7 @@ func Functions() template.FuncMap {
 	register(m, cronFuncs())
 	register(m, domainFuncs())
 	register(m, timeFuncs())
+	register(m, dateFuncs())
 	register(m, dataFuncs())
 	register(m, stringFuncs())
 	register(m, mathFuncs())

@@ -19,10 +19,29 @@ var exampleResult = regexp.MustCompile(`^(.*?\}\})\s*→\s*(.*)$`)
 // varies lists functions whose result changes between runs or with the
 // clock: their examples must run, but their results are not compared.
 var varies = map[string]bool{
-	"randomAlphanumeric": true, "randomBase64": true, "randomHex": true, "uuidv4": true,
-	"timeAgo": true, "timeSince": true, "timeUntil": true, "nextCron": true,
-	"weekday": true, "weekend": true, "timeInWindow": true, "timeNotInWindow": true,
-	"cronJobNextScheduleTime": true, "podRestartedWithin": true, "cronJobMissedSchedules": true,
+	"randomAlphanumeric":      true,
+	"randomBase64":            true,
+	"randomHex":               true,
+	"uuidv4":                  true,
+	"timeAgo":                 true,
+	"timeSince":               true,
+	"timeUntil":               true,
+	"nextCron":                true,
+	"weekday":                 true,
+	"weekend":                 true,
+	"timeInWindow":            true,
+	"timeNotInWindow":         true,
+	"cronJobNextScheduleTime": true,
+	"podRestartedWithin":      true,
+	"cronJobMissedSchedules":  true,
+	"dateNow":                 true,
+	"dateToday":               true,
+	"datePast":                true,
+	"dateFuture":              true,
+	"dateInWindow":            true,
+	"dateNotInWindow":         true,
+	"dateDaysUntil":           true,
+	"dateDaysSince":           true,
 }
 
 // TestExamples runs every documented example against testdata/examples.yaml

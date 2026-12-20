@@ -2,6 +2,7 @@
 # The root is a custom resource; the other keys are objects as the API returns them.
 metadata:
   name: web
+  creationDate: "2026-12-19"
 spec:
   schedule: {minute: "*/5", hour: "0", dayOfMonth: "*", month: "*", dayOfWeek: "1"}
   config: "log.level=debug"
@@ -24,6 +25,7 @@ secret:
   data: {password: czNjcjN0}
 certificate:
   status: {notAfter: "2030-01-01T00:00:00Z"}
+  expiryDate: "2027-06-30"
 errorRate:
   status: success
   data: {resultType: vector, result: [{metric: {}, value: [1716000000, "0.02"]}]}
@@ -346,3 +348,7 @@ jobPods:
     status:
       phase: Running
       containerStatuses: [{name: migrate, state: {running: {}}}]
+deploymentDate: "2026-12-15"
+
+maintenance:
+  date: "2026-12-20"
